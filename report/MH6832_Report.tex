@@ -1,0 +1,87 @@
+% MH6832 Assignment 1 report (generated from the official template).
+% The PDF must remain at most two pages.
+\documentclass[a4paper,10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[a4paper,margin=0.88in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor}
+\definecolor{headingblue}{HTML}{174778}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={MH6832 Assignment 1: Portfolio optimization in a binomial market (Report)}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\newcommand{\sectiontitle}[1]{\par\addvspace{6pt}{\large\bfseries #1}\par\nobreak}
+\newcommand{\plotresult}[2]{%
+  \par\IfFileExists{#1}{%
+    \begin{center}
+      \includegraphics[width=.9\linewidth,height=.16\textheight,keepaspectratio]{#1}%
+    \end{center}%
+  }{[Insert figure]}#2\par}
+\begin{document}
+\begin{center}
+  {\large\bfseries [MH6832] Reinforcement Learning for Finance}\par
+  {\Large\bfseries\color{headingblue}Assignment 1: Portfolio optimization in a binomial market}\par
+  Individual assignment report
+\end{center}
+
+\textbf{Full name}\quad Xie Xufeng\hfill
+\textbf{Matriculation number}\quad G2603444J
+
+\sectiontitle{Market and wealth grid}
+Ten independent binomial stocks with $P_{i,0}=100$ and parameters below; prices stay positive since $r_i^->-1$. Every task uses this model.
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+$i$ & 1&2&3&4&5&6&7&8&9&10\\\midrule
+$r_i^+$ & .18&.12&.15&.09&.135&.165&.105&.195&.075&.21\\
+$r_i^-$ & -.05&-.03&-.06&-.04&-.02&-.07&-.035&-.08&-.025&-.09\\
+$p_i$ & .40&.50&.45&.55&.35&.38&.48&.30&.65&.28\\
+\bottomrule
+\end{tabular}\end{center}
+Take $L=20$, $x_0=40$, $H=50$ and $\mathcal G=\{20,22,\ldots,48\}$ ($m=15$ states). Actions (IDs $a_0$--$a_6$, omitted allocations zero): $a_0{=}4e_1$, $a_1{=}3e_1{+}3e_2$, $a_2{=}10e_2{+}10e_9$, $a_3{=}20e_7$, $a_4{=}25e_7$, $a_5{=}30e_7$, $a_6{=}10e_1{+}10e_2$, where $e_i$ is the unit vector of stock $i$; an action is feasible iff its cost is at most the wealth, so $\min_a b(a)=4\le L$. At $x_0$, $a_5$ has larger P\&L mean and variance than $a_2$, $(0.966,4.40)$ vs $(0.85,0.79)$. The upper exit is reachable: five consecutive stock-7 up weeks under $a_5$ has probability $.48^5>0$.
+
+Use CARA utility $U(y)=1-e^{-0.015y}$, $\gamma=0.95$. Cash earns no interest, rewards are scores using the pre-projection wealth $Y$; the next budget is $\widetilde\Phi(Y)=20+2\lfloor(Y-20)/2\rfloor$ with no residual; terminal continuation values are zero. Each action has expected budget change at most $-0.08$ and exits from budget $18$, so $\mathbb E[\tau]\le(40-18)/.08=275$ for any policy. Episodes run to actual boundary exits only; no truncation, no stop-loss. Initial-policy pilot ($a_0$, $200$ episodes, seed $2026$): mean $18.32$ weeks, p$95$ $25.0$, max $30$.
+
+\sectiontitle{Task 1. Value iteration}
+Value iteration starts from $v_0=0$ with synchronous sweeps and stopping tolerance $\eta=10^{-4}$.
+\plotresult{value_iteration.pdf}{\textbf{Figure 1.} $v_k(x_0)$ versus sweep $k$. Final value at $x_0$ $8.5471942$; selected portfolio $a_5$ ($30e_7$).}
+Convergence took $152$ sweeps; the last sweep change $9.70\times10^{-5}$ and the Bellman residual $9.15\times10^{-5}$ are both below $\eta$. The greedy portfolio at $x_0$ is $a_5$.
+
+\sectiontitle{Task 2. Policy iteration}
+Policy iteration starts from $a_0$ everywhere, evaluates exactly by solving $(I-\gamma P_\pi)v=r_\pi$, keeps the current action on ties (absolute tolerance $10^{-12}$), and improves until unchanged.
+\plotresult{policy_iteration.pdf}{\textbf{Figure 2.} $v_{\pi_j}(x_0)$ versus policy round $j$.}
+\textbf{Table 1.} Portfolio choices at selected wealth levels.\par
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Wealth & Initial portfolio & After first improvement & Final portfolio\\
+\midrule
+22 & $a_0$ & $a_3$ & $a_3$\\
+34 & $a_0$ & $a_5$ & $a_5$\\
+48 & $a_0$ & $a_2$ & $a_2$\\
+\bottomrule
+\end{tabular}
+\end{center}
+It needed $2$ evaluations and $1$ improvement: $v^*(40)=8.5484861275$ with Bellman residual $1.8\times10^{-15}$. The sup-norm difference from Task 1 is $0.0016$, below $\gamma\eta/(1-\gamma)=0.0019$, and greedy actions agree at every state (no tie discrepancies). At wealth $48$ the optimal action is $a_2$ (gain $1.95$), landing just below $H$; the menu does contain $a_5$, which would take $x=48$ to $Y=51.15\ge H$, but the optimal policy deliberately avoids it because High is absorbing and arriving there ends the reward stream, so cumulative weekly utility favours continuing over an early upper exit.
+
+\sectiontitle{Task 3. First-visit Monte Carlo control}
+Each run starts with $\hat q_0=0$, a smallest-index tie rule and greedy action $a_0$ everywhere. Exploring starts (ES) draw uniformly from all $97$ feasible state--action pairs, take that first action, then follow the deterministic policy; the two fixed-$\varepsilon$ runs start at $x_0$ with their $\varepsilon$-greedy policy. Policies are fixed within each episode; sample-mean returns of each pair's first visit update $\hat q$, and greedy actions change only at visited states. Each run uses $20{,}000$ episodes, seeds $42$ (ES), $43$ ($\varepsilon=.05$), $44$ ($\varepsilon=.20$). Frozen policies are evaluated exactly under the known law (residual $10^{-10}$) at checkpoints $1{,}000$, $3{,}000$, $6{,}000$, $8{,}000$, $20{,}000$; ES is evaluated greedily, on-policy runs retain $\varepsilon$.
+\plotresult{exploration_sensitivity.pdf}{\textbf{Figure 3.} Optimality gap $v^*(x_0)-v_{\pi_n}(x_0)$ versus training episodes (log axis). Greedy portfolio at $x_0$ at first $\to$ last checkpoint: ES $a_5\to a_5$; $\varepsilon=.05$ $a_3\to a_6$; $\varepsilon=.20$ $a_6\to a_4$.}
+Final gaps: ES $0.061$, $\varepsilon=.05$ $0.163$, $\varepsilon=.20$ $0.303$. Since these are single runs they do not establish a ranking; more exploration samples alternatives but also changes the evaluated policy, and first-visit estimates can fluctuate, so more training need not decrease the gap monotonically.
+
+\textbf{Table 2.} Exit outcomes from $x_0$ ($N=200$ fresh episodes per final policy; seeds $1234$/$1235$, exploration retained for the on-policy run).
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Policy & Fraction $Y_\tau<L$ & Fraction $Y_\tau\ge H$ & Mean $\tau$ (weeks)\\
+\midrule
+Greedy after exploring starts & 1.000 & 0.000 & 126.74\\
+$\varepsilon$-greedy ($\varepsilon=0.05$) & 1.000 & 0.000 & 129.86\\
+\bottomrule
+\end{tabular}
+\end{center}
+Every episode ends at an actual boundary, so the fractions sum to one. The final greedy action at $x_0$ is $a_5$ (ES) and $a_6$ ($\varepsilon=.05$). No action can reach $H$ from any grid point below $48$ (at wealth $48$ the best upper gain is $1.95$), so the ES policy always exits low while accumulating utility; the on-policy run can occasionally try $a_5$ at wealth $48$ and exit high (known-law upper-exit probability $0.00328$), so zero upper exits in $200$ tests do not prove impossibility. The mean-week standard errors are $6.83$ and $7.02$, so the duration difference is not strong evidence.
+
+\sectiontitle{Remark}
+None.
+\end{document}
